@@ -384,7 +384,7 @@ export default function Reports({
         </label>
       </div>
 
-      <div className="rounded-xl bg-slate-50 p-4">
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
         <p className="text-sm">
           Registros encontrados: <strong>{filtered.length}</strong>
         </p>
