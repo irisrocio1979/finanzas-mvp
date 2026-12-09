@@ -23,6 +23,13 @@ export class TransactionDexieRepository implements ITransactionRepository {
         await db.transactions.delete(id);
     }
 
+    async replaceAll(items: Transaction[]): Promise<void> {
+        await db.transaction('rw', db.transactions, async () => {
+            await db.transactions.clear();
+            await db.transactions.bulkPut(items);
+        });
+    }
+
     async getOrderedByDateDesc(): Promise<Transaction[]> {
         return db.transactions.orderBy('date').reverse().toArray();
     }

@@ -24,6 +24,13 @@ export class RecurringTemplateDexieRepository implements IRecurringTemplateRepos
     await db.recurringTemplates.delete(id);
   }
 
+  async replaceAll(items: RecurringTemplate[]): Promise<void> {
+    await db.transaction('rw', db.recurringTemplates, async () => {
+      await db.recurringTemplates.clear();
+      await db.recurringTemplates.bulkPut(items);
+    });
+  }
+
   async generateMonthlyPending(): Promise<number> {
     const now = new Date();
     const currentMonth = monthKey(now);

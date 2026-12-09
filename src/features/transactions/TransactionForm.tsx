@@ -1,36 +1,38 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 
-import { db } from '../../db/database';
-
+import { transactionRepository } from '../../db/repositories';
 import type {
   Category,
   TransactionType,
   TransactionStatus
 } from '../../db/types';
-
+import { Card } from '../../shared/components/Card';
+import { Button } from '../../shared/components/Button';
+import { Input } from '../../shared/components/Input';
+import { Select } from '../../shared/components/Select';
+import { Label } from '../../shared/components/Label';
 import CategorySelect from './CategorySelect';
 
-interface Props {
+interface TransactionFormProps {
   categories: Category[];
 }
 
-export default function TransactionForm({ categories }: Props) {
+/**
+ * Form view for creating new income or expense transactions.
+ */
+export default function TransactionForm({ categories }: TransactionFormProps) {
   const [type, setType] = useState<TransactionType>('EXPENSE');
 
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState<number>();
   const [description, setDescription] = useState('');
 
-  const [date, setDate] = useState(
-    new Date().toLocaleDateString('en-CA')
-  );
-
+  const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'));
   const [status, setStatus] = useState<TransactionStatus>('PAID');
-
   const [unnecessary, setUnnecessary] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
     const numericAmount = Number(amount);
@@ -47,7 +49,7 @@ export default function TransactionForm({ categories }: Props) {
       return;
     }
 
-    await db.transactions.add({
+    await transactionRepository.add({
       type,
       amount: numericAmount,
       categoryId,
@@ -66,117 +68,112 @@ export default function TransactionForm({ categories }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="panel space-y-4">
-      <h2 className="section-title">
-        Nueva transacción
-      </h2>
+    <Card>
+      <form onSubmit={submit} className="space-y-4">
+        <h2 className="section-title">Nueva transacción</h2>
 
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setType('EXPENSE');
-            setCategoryId(undefined);
-          }}
-          className={`tab ${type === 'EXPENSE' ? 'tab-active' : ''}`}
+        <fieldset
+          aria-label="Tipo de transacción"
+          className="grid grid-cols-2 gap-2 border-0 p-0"
         >
-          Gasto
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setType('INCOME');
-            setCategoryId(undefined);
-          }}
-          className={`tab ${type === 'INCOME' ? 'tab-active' : ''}`}
-        >
-          Ingreso
-        </button>
-      </div>
-
-      <label className="label">
-        Importe
-
-        <input
-          className="field text-lg font-bold"
-          type="number"
-          inputMode="decimal"
-          min="0.01"
-          step="0.01"
-          required
-          placeholder="0.00"
-          value={amount}
-          onChange={event => setAmount(event.target.value)}
-        />
-      </label>
-
-      <label className="label">
-        Categoría
-
-        <CategorySelect
-          categories={categories}
-          type={type}
-          value={categoryId}
-          onChange={setCategoryId}
-        />
-      </label>
-
-      <label className="label">
-        Descripción
-
-        <input
-          className="field"
-          placeholder="Descripción de la transacción"
-          value={description}
-          onChange={event => setDescription(event.target.value)}
-        />
-      </label>
-
-      <div className="grid grid-cols-2 gap-3">
-        <label className="label">
-          Fecha
-
-          <input
-            className="field"
-            type="date"
-            required
-            value={date}
-            onChange={event => setDate(event.target.value)}
-          />
-        </label>
-
-        <label className="label">
-          Estado
-
-          <select
-            className="field"
-            value={status}
-            onChange={event =>
-              setStatus(event.target.value as TransactionStatus)
-            }
+          <Button
+            variant="tab"
+            active={type === 'EXPENSE'}
+            onClick={() => {
+              setType('EXPENSE');
+              setCategoryId(undefined);
+            }}
           >
-            <option value="PAID">Pagado</option>
-            <option value="PENDING">Pendiente</option>
-          </select>
-        </label>
-      </div>
+            Gasto
+          </Button>
 
-      {type === 'EXPENSE' && (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={unnecessary}
-            onChange={event => setUnnecessary(event.target.checked)}
+          <Button
+            variant="tab"
+            active={type === 'INCOME'}
+            onClick={() => {
+              setType('INCOME');
+              setCategoryId(undefined);
+            }}
+          >
+            Ingreso
+          </Button>
+        </fieldset>
+
+        <Label>
+          Importe
+          <Input
+            className="text-lg font-bold"
+            type="number"
+            inputMode="decimal"
+            min="0.01"
+            step="0.01"
+            required
+            placeholder="0.00"
+            value={amount}
+            onChange={event => setAmount(event.target.value)}
           />
+        </Label>
 
-          Marcar como gasto innecesario
-        </label>
-      )}
+        <section>
+          <Label className="mb-1">Categoría</Label>
 
-      <button className="btn-primary w-full" type="submit">
-        Registrar transacción
-      </button>
-    </form>
+          <CategorySelect
+            categories={categories}
+            type={type}
+            value={categoryId}
+            onChange={setCategoryId}
+          />
+        </section>
+
+        <Label>
+          Descripción
+          <Input
+            placeholder="Descripción de la transacción"
+            value={description}
+            onChange={event => setDescription(event.target.value)}
+          />
+        </Label>
+
+        <section className="grid grid-cols-2 gap-3">
+          <Label>
+            Fecha
+            <Input
+              type="date"
+              required
+              value={date}
+              onChange={event => setDate(event.target.value)}
+            />
+          </Label>
+
+          <Label>
+            Estado
+            <Select
+              value={status}
+              onChange={event =>
+                setStatus(event.target.value as TransactionStatus)
+              }
+            >
+              <option value="PAID">Pagado</option>
+              <option value="PENDING">Pendiente</option>
+            </Select>
+          </Label>
+        </section>
+
+        {type === 'EXPENSE' && (
+          <Label variant="inline">
+            <Input
+              type="checkbox"
+              checked={unnecessary}
+              onChange={event => setUnnecessary(event.target.checked)}
+            />
+            Marcar como gasto innecesario
+          </Label>
+        )}
+
+        <Button variant="primary" className="w-full" type="submit">
+          Registrar transacción
+        </Button>
+      </form>
+    </Card>
   );
 }

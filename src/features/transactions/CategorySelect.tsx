@@ -1,44 +1,44 @@
 import { useState } from 'react';
 
-import { db } from '../../db/database';
+import { categoryRepository } from '../../db/repositories';
 import { normalizeName } from '../../shared/normalize';
+import type { Category, TransactionType } from '../../db/types';
+import { Input } from '../../shared/components/Input';
+import { Select } from '../../shared/components/Select';
+import { Button } from '../../shared/components/Button';
 
-import type {
-  Category,
-  TransactionType
-} from '../../db/types';
-
-interface Props {
+interface CategorySelectProps {
   categories: Category[];
   type: TransactionType;
   value: number | undefined;
   onChange: (id: number) => void;
 }
 
+/**
+ * Searchable category selector with inline persistence for new categories.
+ */
 export default function CategorySelect({
   categories,
   type,
   value,
   onChange
-}: Props) {
+}: CategorySelectProps) {
   const [search, setSearch] = useState('');
 
-  const filtered = categories.filter(category =>
-    category.type === type &&
-    category.name.toLowerCase().includes(search.toLowerCase())
+  const filtered = categories.filter(
+    category =>
+      category.type === type &&
+      category.name.toLowerCase().includes(search.toLowerCase())
   );
 
-  async function createCategory() {
+  async function createCategory(): Promise<void> {
     const name = search.trim();
 
     if (!name) return;
 
     const normalizedName = normalizeName(name);
-
-    const existing = await db.categories
-      .where('normalizedName')
-      .equals(normalizedName)
-      .first();
+    const existing =
+      await categoryRepository.findByNormalizedName(normalizedName);
 
     if (existing) {
       if (existing.type !== type) {
@@ -52,7 +52,7 @@ export default function CategorySelect({
     }
 
     try {
-      const id = await db.categories.add({
+      const id = await categoryRepository.add({
         name,
         normalizedName,
         type,
@@ -69,16 +69,14 @@ export default function CategorySelect({
   }
 
   return (
-    <div className="space-y-2">
-      <input
-        className="field"
+    <fieldset className="space-y-2 border-0 p-0">
+      <Input
         placeholder="Buscar categoría..."
         value={search}
         onChange={event => setSearch(event.target.value)}
       />
 
-      <select
-        className="field"
+      <Select
         required
         value={value ?? ''}
         onChange={event => onChange(Number(event.target.value))}
@@ -90,21 +88,22 @@ export default function CategorySelect({
             {category.name}
           </option>
         ))}
-      </select>
+      </Select>
 
       {search.trim() &&
         !filtered.some(
           category =>
             category.name.toLowerCase() === search.trim().toLowerCase()
         ) && (
-          <button
-            type="button"
-            className="text-sm font-medium text-brand-700"
-            onClick={createCategory}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-0 text-sm font-medium text-brand-700 hover:bg-transparent dark:text-teal-400"
+            onClick={() => void createCategory()}
           >
             + Crear categoría: {search}
-          </button>
+          </Button>
         )}
-    </div>
+    </fieldset>
   );
 }

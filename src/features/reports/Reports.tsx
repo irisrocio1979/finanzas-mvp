@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 
 import * as XLSX from 'xlsx';
-
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-import { db } from '../../db/database';
+import {
+  categoryRepository,
+  transactionRepository,
+  recurringTemplateRepository
+} from '../../db/repositories';
 
 import type {
   Category,
@@ -14,23 +17,20 @@ import type {
 } from '../../db/types';
 
 import { money } from '../../shared/format';
+import { encryptBackup, decryptBackup } from '../../shared/crypto';
+import { Card } from '../../shared/components/Card';
+import { Button } from '../../shared/components/Button';
+import { Input } from '../../shared/components/Input';
+import { Select } from '../../shared/components/Select';
+import { Label } from '../../shared/components/Label';
 
-import {
-  encryptBackup,
-  decryptBackup
-} from '../../shared/crypto';
-
-interface Props {
+interface ReportsProps {
   rows: Transaction[];
   categories: Category[];
 }
 
-function downloadFile(
-  content: Blob,
-  filename: string
-) {
+function downloadFile(content: Blob, filename: string): void {
   const url = URL.createObjectURL(content);
-
   const anchor = document.createElement('a');
 
   anchor.href = url;
@@ -43,6 +43,9 @@ function downloadFile(
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Type guard verifying that an unknown parsed JSON payload conforms to BackupData v1.
+ */
 function isBackupData(value: unknown): value is BackupData {
   if (!value || typeof value !== 'object') return false;
 
@@ -56,10 +59,10 @@ function isBackupData(value: unknown): value is BackupData {
   );
 }
 
-export default function Reports({
-  rows,
-  categories
-}: Props) {
+/**
+ * Financial reporting, spreadsheet/PDF export, and encrypted backup management view.
+ */
+export default function Reports({ rows, categories }: ReportsProps) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
@@ -78,10 +81,7 @@ export default function Reports({
         (!to || date <= to) &&
         (type === 'ALL' || transaction.type === type) &&
         (status === 'ALL' || transaction.status === status) &&
-        (
-          category === 'ALL' ||
-          transaction.categoryId === Number(category)
-        )
+        (category === 'ALL' || transaction.categoryId === Number(category))
       );
     });
   }, [rows, from, to, type, status, category]);
@@ -99,16 +99,14 @@ export default function Reports({
       Fecha: transaction.date.slice(0, 10),
       Tipo: transaction.type === 'INCOME' ? 'Ingreso' : 'Gasto',
       Categoria:
-        categories.find(
-          item => item.id === transaction.categoryId
-        )?.name ?? '',
+        categories.find(item => item.id === transaction.categoryId)?.name ?? '',
       Descripcion: transaction.description,
       Estado: transaction.status === 'PAID' ? 'Pagado' : 'Pendiente',
       Importe: transaction.amount
     }));
   }
 
-  function exportExcel() {
+  function exportExcel(): void {
     const workbook = XLSX.utils.book_new();
 
     const summary = [
@@ -123,44 +121,23 @@ export default function Reports({
       ...getRecords()
     ]);
 
-    XLSX.utils.book_append_sheet(
-      workbook,
-      sheet,
-      'Reporte financiero'
-    );
-
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Reporte financiero');
     XLSX.writeFile(workbook, 'finanzas-reporte.xlsx');
   }
 
-  function exportPDF() {
-    const document = new jsPDF();
+  function exportPDF(): void {
+    const doc = new jsPDF();
 
-    document.setFontSize(18);
-    document.text('Reporte financiero', 14, 18);
+    doc.setFontSize(18);
+    doc.text('Reporte financiero', 14, 18);
 
-    document.setFontSize(10);
+    doc.setFontSize(10);
+    doc.text(`Ingresos pagados: ${money(income)}`, 14, 28);
+    doc.text(`Gastos pagados: ${money(expenses)}`, 14, 35);
+    doc.text(`Saldo neto: ${money(income - expenses)}`, 14, 42);
 
-    document.text(
-      `Ingresos pagados: ${money(income)}`,
-      14,
-      28
-    );
-
-    document.text(
-      `Gastos pagados: ${money(expenses)}`,
-      14,
-      35
-    );
-
-    document.text(
-      `Saldo neto: ${money(income - expenses)}`,
-      14,
-      42
-    );
-
-    autoTable(document, {
+    autoTable(doc, {
       startY: 50,
-
       head: [[
         'Fecha',
         'Tipo',
@@ -169,48 +146,45 @@ export default function Reports({
         'Estado',
         'Importe'
       ]],
-
       body: filtered.map(transaction => [
         transaction.date.slice(0, 10),
-
         transaction.type === 'INCOME' ? 'Ingreso' : 'Gasto',
-
-        categories.find(
-          item => item.id === transaction.categoryId
-        )?.name ?? '',
-
+        categories.find(item => item.id === transaction.categoryId)?.name ?? '',
         transaction.description,
-
         transaction.status === 'PAID' ? 'Pagado' : 'Pendiente',
-
         money(transaction.amount)
       ]),
-
       styles: {
         fontSize: 8
       },
-
       headStyles: {
         fillColor: [15, 118, 110]
       }
     });
 
-    document.save('finanzas-reporte.pdf');
+    doc.save('finanzas-reporte.pdf');
   }
 
-  async function exportBackup(encrypted: boolean) {
+  async function exportBackup(encrypted: boolean): Promise<void> {
     if (encrypted && !password) {
       alert('Ingresa una contraseña para cifrar el backup.');
       return;
     }
 
     try {
+      const [storedCategories, storedTransactions, storedTemplates] =
+        await Promise.all([
+          categoryRepository.getAll(),
+          transactionRepository.getAll(),
+          recurringTemplateRepository.getAll()
+        ]);
+
       const data: BackupData = {
         version: 1,
         exportedAt: new Date().toISOString(),
-        categories: await db.categories.toArray(),
-        transactions: await db.transactions.toArray(),
-        recurringTemplates: await db.recurringTemplates.toArray()
+        categories: storedCategories,
+        transactions: storedTransactions,
+        recurringTemplates: storedTemplates
       };
 
       // Both backup formats are serialized as JSON strings.
@@ -222,9 +196,7 @@ export default function Reports({
         new Blob([content], {
           type: 'application/json;charset=utf-8'
         }),
-        encrypted
-          ? 'finanzas-backup-encrypted.json'
-          : 'finanzas-backup.json'
+        encrypted ? 'finanzas-backup-encrypted.json' : 'finanzas-backup.json'
       );
     } catch (error) {
       alert(
@@ -235,18 +207,16 @@ export default function Reports({
     }
   }
 
-  async function importBackup(file?: File) {
+  async function importBackup(file?: File): Promise<void> {
     if (!file) return;
 
     try {
       const raw = await file.text();
 
-      // Parse the JSON file first.
       const parsedJson: unknown = JSON.parse(raw);
 
       let parsed: unknown;
 
-      // Detect encrypted backup envelopes.
       if (
         parsedJson &&
         typeof parsedJson === 'object' &&
@@ -266,7 +236,6 @@ export default function Reports({
           password
         );
       } else {
-        // Plain JSON backup.
         parsed = parsedJson;
       }
 
@@ -282,21 +251,11 @@ export default function Reports({
         return;
       }
 
-      await db.transaction(
-        'rw',
-        db.categories,
-        db.transactions,
-        db.recurringTemplates,
-        async () => {
-          await db.categories.clear();
-          await db.transactions.clear();
-          await db.recurringTemplates.clear();
-
-          await db.categories.bulkPut(parsed.categories);
-          await db.transactions.bulkPut(parsed.transactions);
-          await db.recurringTemplates.bulkPut(parsed.recurringTemplates);
-        }
-      );
+      await Promise.all([
+        categoryRepository.replaceAll(parsed.categories),
+        transactionRepository.replaceAll(parsed.transactions),
+        recurringTemplateRepository.replaceAll(parsed.recurringTemplates)
+      ]);
 
       alert('Backup restaurado correctamente.');
     } catch (error) {
@@ -309,53 +268,40 @@ export default function Reports({
   }
 
   return (
-    <section className="panel space-y-4">
-      <h2 className="section-title">
-        Reportes y respaldos
-      </h2>
+    <Card className="space-y-4">
+      <h2 className="section-title">Reportes y respaldos</h2>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="label">
+      <fieldset className="grid gap-3 border-0 p-0 sm:grid-cols-2 lg:grid-cols-3">
+        <Label>
           Fecha inicial
-
-          <input
-            className="field"
+          <Input
             type="date"
             value={from}
             onChange={event => setFrom(event.target.value)}
           />
-        </label>
+        </Label>
 
-        <label className="label">
+        <Label>
           Fecha final
-
-          <input
-            className="field"
+          <Input
             type="date"
             value={to}
             onChange={event => setTo(event.target.value)}
           />
-        </label>
+        </Label>
 
-        <label className="label">
+        <Label>
           Tipo
-
-          <select
-            className="field"
-            value={type}
-            onChange={event => setType(event.target.value)}
-          >
+          <Select value={type} onChange={event => setType(event.target.value)}>
             <option value="ALL">Todos</option>
             <option value="INCOME">Ingresos</option>
             <option value="EXPENSE">Gastos</option>
-          </select>
-        </label>
+          </Select>
+        </Label>
 
-        <label className="label">
+        <Label>
           Categoría
-
-          <select
-            className="field"
+          <Select
             value={category}
             onChange={event => setCategory(event.target.value)}
           >
@@ -366,25 +312,23 @@ export default function Reports({
                 {item.name}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Label>
 
-        <label className="label">
+        <Label>
           Estado
-
-          <select
-            className="field"
+          <Select
             value={status}
             onChange={event => setStatus(event.target.value)}
           >
             <option value="ALL">Todos</option>
             <option value="PAID">Pagados</option>
             <option value="PENDING">Pendientes</option>
-          </select>
-        </label>
-      </div>
+          </Select>
+        </Label>
+      </fieldset>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+      <Card variant="subtle" as="section">
         <p className="text-sm">
           Registros encontrados: <strong>{filtered.length}</strong>
         </p>
@@ -397,55 +341,46 @@ export default function Reports({
           Gastos pagados: <strong>{money(expenses)}</strong>
         </p>
 
-        <p className="mt-2 font-bold">
-          Saldo neto: {money(income - expenses)}
-        </p>
-      </div>
+        <p className="mt-2 font-bold">Saldo neto: {money(income - expenses)}</p>
+      </Card>
 
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" onClick={exportExcel}>
+      <section className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={exportExcel}>
           Exportar Excel
-        </button>
+        </Button>
 
-        <button className="btn-secondary" onClick={exportPDF}>
+        <Button variant="secondary" onClick={exportPDF}>
           Exportar PDF
-        </button>
+        </Button>
 
-        <button
-          className="btn-secondary"
-          onClick={() => exportBackup(false)}
-        >
+        <Button variant="secondary" onClick={() => void exportBackup(false)}>
           Backup JSON
-        </button>
+        </Button>
 
-        <button
-          className="btn-secondary"
+        <Button
+          variant="secondary"
           disabled={!password}
-          onClick={() => exportBackup(true)}
+          onClick={() => void exportBackup(true)}
         >
           Backup cifrado
-        </button>
-      </div>
+        </Button>
+      </section>
 
-      <div className="border-t pt-4">
-        <label className="label">
+      <section className="border-t border-slate-200 pt-4 dark:border-slate-800">
+        <Label>
           Contraseña de backup
-
-          <input
-            className="field"
+          <Input
             type="password"
             autoComplete="new-password"
             value={password}
             onChange={event => setPassword(event.target.value)}
             placeholder="Contraseña para cifrar o restaurar"
           />
-        </label>
+        </Label>
 
-        <label className="label mt-3">
+        <Label className="mt-3">
           Importar backup
-
-          <input
-            className="field"
+          <Input
             type="file"
             accept=".json,application/json"
             onChange={event => {
@@ -453,8 +388,8 @@ export default function Reports({
               event.target.value = '';
             }}
           />
-        </label>
-      </div>
-    </section>
+        </Label>
+      </section>
+    </Card>
   );
 }

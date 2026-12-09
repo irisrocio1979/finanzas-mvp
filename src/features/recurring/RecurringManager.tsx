@@ -1,37 +1,40 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 
-import { db } from '../../db/database';
+import { recurringTemplateRepository } from '../../db/repositories';
+import type { Category, RecurringTemplate } from '../../db/types';
+import { money } from '../../shared/format';
+import { Card } from '../../shared/components/Card';
+import { Button } from '../../shared/components/Button';
+import { Input } from '../../shared/components/Input';
+import { Select } from '../../shared/components/Select';
+import { Label } from '../../shared/components/Label';
 
-import type {
-  Category,
-  RecurringTemplate
-} from '../../db/types';
-
-import { monthKey, money } from '../../shared/format';
-
-interface Props {
+interface RecurringManagerProps {
   categories: Category[];
   templates: RecurringTemplate[];
 }
 
+/**
+ * Recurring payment template management and monthly pending transaction generator view.
+ */
 export default function RecurringManager({
   categories,
   templates
-}: Props) {
+}: RecurringManagerProps) {
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [day, setDay] = useState('1');
 
-  async function addTemplate(event: FormEvent<HTMLFormElement>) {
+  async function addTemplate(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
 
     if (!title.trim() || !categoryId || Number(amount) <= 0) {
       return;
     }
 
-    await db.recurringTemplates.add({
+    await recurringTemplateRepository.add({
       title: title.trim(),
       amount: Number(amount),
       categoryId: Number(categoryId),
@@ -44,92 +47,35 @@ export default function RecurringManager({
     setCategoryId('');
   }
 
-  async function generateMonthlyPending() {
-    const now = new Date();
-    const currentMonth = monthKey(now);
-
-    let generated = 0;
-
-    await db.transaction(
-      'rw',
-      db.recurringTemplates,
-      db.transactions,
-      async () => {
-        const active = (await db.recurringTemplates.toArray())
-          .filter(template => template.isActive);
-
-        for (const template of active) {
-          const exists = await db.transactions
-            .where('recurringTemplateId')
-            .equals(template.id!)
-            .filter(transaction =>
-              transaction.date.slice(0, 7) === currentMonth
-            )
-            .count();
-
-          if (exists > 0) continue;
-
-          const lastDay = new Date(
-            now.getFullYear(),
-            now.getMonth() + 1,
-            0
-          ).getDate();
-
-          const date = new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            Math.min(template.dayOfMonth, lastDay),
-            12
-          );
-
-          await db.transactions.add({
-            type: 'EXPENSE',
-            amount: template.amount,
-            categoryId: template.categoryId,
-            description: template.title,
-            date: date.toISOString(),
-            status: 'PENDING',
-            isUnnecessary: false,
-            recurringTemplateId: template.id
-          });
-
-          generated++;
-        }
-      }
-    );
+  async function handleGenerateMonthlyPending(): Promise<void> {
+    const generated =
+      await recurringTemplateRepository.generateMonthlyPending();
 
     alert(`${generated} pagos pendientes generados.`);
   }
 
   return (
-    <section className="panel space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="section-title">
-          Plantillas recurrentes
-        </h2>
+    <Card className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="section-title">Plantillas recurrentes</h2>
 
-        <button
-          className="btn-primary"
-          onClick={generateMonthlyPending}
+        <Button
+          variant="primary"
+          onClick={() => void handleGenerateMonthlyPending()}
         >
           Generar pendientes del mes
-        </button>
-      </div>
+        </Button>
+      </header>
 
-      <form
-        onSubmit={addTemplate}
-        className="grid gap-3 sm:grid-cols-2"
-      >
-        <input
-          className="field"
+      <form onSubmit={addTemplate} className="grid gap-3 sm:grid-cols-2">
+        <Input
           placeholder="Nombre del pago"
           required
           value={title}
           onChange={event => setTitle(event.target.value)}
         />
 
-        <input
-          className="field"
+        <Input
           type="number"
           min="0.01"
           step="0.01"
@@ -139,8 +85,7 @@ export default function RecurringManager({
           onChange={event => setAmount(event.target.value)}
         />
 
-        <select
-          className="field"
+        <Select
           required
           value={categoryId}
           onChange={event => setCategoryId(event.target.value)}
@@ -154,10 +99,9 @@ export default function RecurringManager({
                 {category.name}
               </option>
             ))}
-        </select>
+        </Select>
 
-        <input
-          className="field"
+        <Input
           type="number"
           min="1"
           max="31"
@@ -166,44 +110,40 @@ export default function RecurringManager({
           onChange={event => setDay(event.target.value)}
         />
 
-        <button className="btn-primary sm:col-span-2">
+        <Button type="submit" variant="primary" className="sm:col-span-2">
           Crear plantilla
-        </button>
+        </Button>
       </form>
 
-      <div className="divide-y">
-        {templates.map((template: RecurringTemplate) => (
-          <div
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        {templates.map(template => (
+          <li
             key={template.id}
             className="flex items-center justify-between py-3"
           >
-            <div>
-              <p className="font-semibold">
-                {template.title}
-              </p>
+            <section>
+              <p className="font-semibold">{template.title}</p>
 
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {money(template.amount)} · Día {template.dayOfMonth}
               </p>
-            </div>
+            </section>
 
-            <label className="flex items-center gap-2 text-sm">
-              <input
+            <Label variant="inline">
+              <Input
                 type="checkbox"
                 checked={template.isActive}
                 onChange={event =>
-                  db.recurringTemplates.update(
-                    template.id!,
-                    { isActive: event.target.checked }
-                  )
+                  void recurringTemplateRepository.update(template.id!, {
+                    isActive: event.target.checked
+                  })
                 }
               />
-
               Activo
-            </label>
-          </div>
+            </Label>
+          </li>
         ))}
-      </div>
-    </section>
+      </ul>
+    </Card>
   );
 }

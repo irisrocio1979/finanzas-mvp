@@ -39,6 +39,17 @@ export class CategoryDexieRepository implements ICategoryRepository {
         await db.categories.delete(id);
     }
 
+    async replaceAll(items: Category[]): Promise<void> {
+        await db.transaction('rw', db.categories, async () => {
+            await db.categories.clear();
+            await db.categories.bulkPut(items);
+        });
+    }
+
+    async findByNormalizedName(normalizedName: string): Promise<Category | undefined> {
+        return db.categories.where('normalizedName').equals(normalizedName).first();
+    }
+
     async seedDatabase(): Promise<void> {
         await db.transaction('rw', db.categories, async () => {
             if (await db.categories.count() > 0) return;
