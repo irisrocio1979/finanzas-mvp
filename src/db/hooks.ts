@@ -1,83 +1,27 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { categoryRepository, transactionRepository, recurringTemplateRepository } from './repositories';
 
-import { db } from './database';
+/*
+ * Dexie live tracking wrappers. Evaluates the asynchronous pipeline contracts 
+ * of the repositories while safely re-triggering React renders when changes strike IndexedDB.
+ */
 
 export function useCategories() {
-  return useLiveQuery(
-    () => db.categories.orderBy('name').toArray(),
-    [],
-    []
-  );
+  return useLiveQuery(() => categoryRepository.getAll(), [], []);
 }
 
 export function useTransactions() {
-  return useLiveQuery(
-    () => db.transactions.orderBy('date').reverse().toArray(),
-    [],
-    []
-  );
+  return useLiveQuery(() => transactionRepository.getOrderedByDateDesc(), [], []);
 }
 
 export function useTemplates() {
-  return useLiveQuery(
-    () => db.recurringTemplates.toArray(),
-    [],
-    []
-  );
+  return useLiveQuery(() => recurringTemplateRepository.getAll(), [], []);
 }
 
 export function useTotals() {
   return useLiveQuery(
-    async () => {
-      const rows = await db.transactions.toArray();
-
-      const income = rows
-        .filter(row =>
-          row.type === 'INCOME' &&
-          row.status === 'PAID'
-        )
-        .reduce((sum, row) => sum + row.amount, 0);
-
-      const expenses = rows
-        .filter(row =>
-          row.type === 'EXPENSE' &&
-          row.status === 'PAID'
-        )
-        .reduce((sum, row) => sum + row.amount, 0);
-
-      const pendingIncome = rows
-        .filter(row =>
-          row.type === 'INCOME' &&
-          row.status === 'PENDING'
-        )
-        .reduce((sum, row) => sum + row.amount, 0);
-
-      const pendingExpenses = rows
-        .filter(row =>
-          row.type === 'EXPENSE' &&
-          row.status === 'PENDING'
-        )
-        .reduce((sum, row) => sum + row.amount, 0);
-
-      return {
-        income,
-        expenses,
-
-        realBalance: income - expenses,
-
-        projectedBalance:
-          income +
-          pendingIncome -
-          expenses -
-          pendingExpenses
-      };
-    },
+    () => transactionRepository.getFinancialTotals(),
     [],
-    {
-      income: 0,
-      expenses: 0,
-      realBalance: 0,
-      projectedBalance: 0
-    }
+    { income: 0, expenses: 0, realBalance: 0, projectedBalance: 0 }
   );
 }
