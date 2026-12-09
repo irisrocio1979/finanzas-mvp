@@ -2,6 +2,13 @@
 
 A secure, offline-first personal finance management application built with React, TypeScript, Vite, Tailwind CSS, and Dexie.js.
 
+## Live Demo
+
+https://finanzas-mvp-mu.vercel.app/
+
+Runs entirely in your browser: sample or personal entries stay on your device (see [Data Persistence](#data-persistence)).
+
+
 ## Key Features
 
 * **Transaction Management:** Streamlined tracking of income and expenses.
